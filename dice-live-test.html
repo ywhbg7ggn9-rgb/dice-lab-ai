@@ -1,0 +1,230 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DICE LAB AI 0.5</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10151d;color:#e9f1fa;font-family:Arial,sans-serif;margin:0;padding:16px}
+h1{color:#55e6c1;margin-bottom:4px}
+p{color:#aab8c8;line-height:1.5}
+.panel{background:#1b2633;padding:15px;border-radius:13px;margin:14px 0}
+button{background:#55e6c1;color:#10151d;border:0;border-radius:9px;padding:13px 15px;font-weight:bold;margin:5px 3px}
+button.secondary{background:#34465b;color:white}
+button.stop{background:#ff6969;color:#111}
+video,canvas{width:100%;max-width:650px;background:#080c12;border-radius:10px;margin-top:8px}
+#status,#result{color:#55e6c1;font-weight:bold;line-height:1.6}
+.small{font-size:12px;color:#91a0b2}
+</style>
+</head>
+<body>
+
+<h1>DICE LAB AI</h1>
+<p>VERSION 0.5 — LIVE TEST</p>
+
+<div class="panel">
+<h3>01 / CAMERA + MICROPHONE</h3>
+<video id="video" autoplay playsinline muted></video>
+<div>
+<button id="start">BẬT CAMERA + MICRO</button>
+</div>
+<div id="status">Chưa kết nối thiết bị.</div>
+<p class="small">Cho phép Safari truy cập camera và micro khi được hỏi.</p>
+</div>
+
+<div class="panel">
+<h3>02 / LIVE RECORDING</h3>
+<button id="record">BẮT ĐẦU GHI HÌNH</button>
+<button id="stop" class="stop" disabled>DỪNG GHI</button>
+<div id="recordStatus">Chưa ghi hình.</div>
+<button id="download" class="secondary" disabled>TẢI VIDEO</button>
+<p class="small">Video và âm thanh được ghi từ camera, micro của iPhone.</p>
+</div>
+
+<div class="panel">
+<h3>03 / CAPTURE FRAME</h3>
+<button id="capture">CHỤP KHUNG HÌNH</button>
+<canvas id="photo"></canvas>
+<p class="small">Chạm vào giữa từng viên xúc xắc trên ảnh để thử đếm chấm.</p>
+<div id="result">Chưa có ảnh phân tích.</div>
+</div>
+
+<div class="panel">
+<h3>04 / TEST HISTORY</h3>
+<div id="history">Chưa có kết quả.</div>
+<button id="clear" class="secondary">XÓA KẾT QUẢ</button>
+</div>
+
+<p class="small">DICE LAB AI 0.5 — Local camera and image processing test.</p>
+
+<script>
+const video=document.getElementById('video');
+const canvas=document.getElementById('photo');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const status=document.getElementById('status');
+const result=document.getElementById('result');
+const recordStatus=document.getElementById('recordStatus');
+
+let stream=null;
+let recorder=null;
+let chunks=[];
+let videoBlob=null;
+let history=[];
+let recording=false;
+
+document.getElementById('start').onclick=async()=>{
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:'environment'},
+   audio:{echoCancellation:false,noiseSuppression:false}
+  });
+  video.srcObject=stream;
+  await video.play();
+  status.textContent='Camera và micro đã kết nối.';
+ }catch(e){
+  status.textContent='Lỗi thiết bị: '+e.message;
+ }
+};
+
+document.getElementById('record').onclick=()=>{
+ if(!stream){
+  recordStatus.textContent='Hãy bật camera và micro trước.';
+  return;
+ }
+ if(!window.MediaRecorder){
+  recordStatus.textContent='Trình duyệt không hỗ trợ ghi hình.';
+  return;
+ }
+ try{
+  chunks=[];
+  videoBlob=null;
+  const types=[
+   'video/mp4',
+   'video/webm;codecs=vp8,opus',
+   'video/webm'
+  ];
+  const mime=types.find(t=>MediaRecorder.isTypeSupported(t));
+  recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+
+  recorder.ondataavailable=e=>{
+   if(e.data&&e.data.size>0)chunks.push(e.data);
+  };
+
+  recorder.onstop=()=>{
+   videoBlob=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});
+   document.getElementById('download').disabled=false;
+   recordStatus.textContent='Đã ghi xong. Dung lượng: '+Math.round(videoBlob.size/1024/1024*100)/100+' MB';
+  };
+
+  recorder.start(1000);
+  recording=true;
+  document.getElementById('record').disabled=true;
+  document.getElementById('stop').disabled=false;
+  recordStatus.textContent='ĐANG GHI HÌNH VÀ ÂM THANH...';
+ }catch(e){
+  recordStatus.textContent='Không thể ghi: '+e.message;
+ }
+};
+
+document.getElementById('stop').onclick=()=>{
+ if(recorder&&recording){
+  recorder.stop();
+  recording=false;
+  document.getElementById('record').disabled=false;
+  document.getElementById('stop').disabled=true;
+  recordStatus.textContent='Đang hoàn tất video...';
+ }
+};
+
+document.getElementById('download').onclick=()=>{
+ if(!videoBlob)return;
+ const url=URL.createObjectURL(videoBlob);
+ const a=document.createElement('a');
+ a.href=url;
+ a.download='dice-lab-test.'+
+  (videoBlob.type.includes('mp4')?'mp4':'webm');
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
+
+document.getElementById('capture').onclick=()=>{
+ if(!video.videoWidth){
+  result.textContent='Hãy bật camera trước.';
+  return;
+ }
+ canvas.width=video.videoWidth;
+ canvas.height=video.videoHeight;
+ ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ result.textContent='Đã chụp khung hình. Chạm vào giữa một viên xúc xắc.';
+};
+
+canvas.addEventListener('click',e=>{
+ if(!canvas.width)return;
+ const rect=canvas.getBoundingClientRect();
+ const x=(e.clientX-rect.left)*canvas.width/rect.width;
+ const y=(e.clientY-rect.top)*canvas.height/rect.height;
+ const side=Math.floor(Math.min(canvas.width,canvas.height)*0.28);
+ const left=Math.max(0,Math.min(canvas.width-side,x-side/2));
+ const top=Math.max(0,Math.min(canvas.height-side,y-side/2));
+ const data=ctx.getImageData(left,top,side,side);
+ const count=countDots(data);
+ history.push(count);
+ result.textContent='Số chấm phát hiện thử nghiệm: '+count;
+ document.getElementById('history').textContent=
+  history.map((v,i)=>(i+1)+'. '+v+' chấm').join(' | ');
+});
+
+function countDots(image){
+ const w=image.width,h=image.height,d=image.data;
+ const gray=new Uint8Array(w*h);
+ let sum=0;
+ for(let i=0;i<w*h;i++){
+  const v=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114;
+  gray[i]=v;
+  sum+=v;
+ }
+ const threshold=Math.min(145,sum/(w*h)-35);
+ const seen=new Uint8Array(w*h);
+ let count=0;
+
+ for(let i=0;i<w*h;i++){
+  if(seen[i]||gray[i]>threshold)continue;
+  let stack=[i],area=0,minX=w,maxX=0,minY=h,maxY=0;
+  seen[i]=1;
+  while(stack.length){
+   const p=stack.pop();
+   const px=p%w,py=Math.floor(p/w);
+   area++;
+   minX=Math.min(minX,px);maxX=Math.max(maxX,px);
+   minY=Math.min(minY,py);maxY=Math.max(maxY,py);
+   const neighbors=[p-1,p+1,p-w,p+w];
+   for(const n of neighbors){
+    if(n<0||n>=w*h||seen[n])continue;
+    const nx=n%w,ny=Math.floor(n/w);
+    if(Math.abs(nx-px)+Math.abs(ny-py)!==1)continue;
+    if(gray[n]<=threshold){
+     seen[n]=1;
+     stack.push(n);
+    }
+   }
+  }
+  const bw=maxX-minX+1,bh=maxY-minY+1;
+  if(area>=8&&area<w*h*0.08&&bw>2&&bh>2&&bw/bh>0.4&&bw/bh<2.5)count++;
+ }
+ return count;
+}
+
+document.getElementById('clear').onclick=()=>{
+ history=[];
+ document.getElementById('history').textContent='Chưa có kết quả.';
+ result.textContent='Đã xóa lịch sử.';
+};
+
+window.addEventListener('pagehide',()=>{
+ if(stream)stream.getTracks().forEach(track=>track.stop());
+});
+</script>
+</body>
+</html>
