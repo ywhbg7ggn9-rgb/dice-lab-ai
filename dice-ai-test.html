@@ -1,0 +1,118 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DICE LAB AI 0.4</title>
+<style>
+body{background:#10151d;color:#e9f1fa;font-family:Arial;margin:0;padding:18px}
+h1{color:#55e6c1}
+p{color:#aab8c8}
+button{background:#55e6c1;color:#10151d;border:0;border-radius:9px;padding:13px 16px;font-weight:bold;margin:5px 3px}
+video,canvas{width:100%;max-width:600px;border-radius:12px;background:#202b38;margin-top:10px}
+#result{font-size:22px;color:#55e6c1;margin:16px 0}
+.panel{background:#1b2633;padding:14px;border-radius:12px;margin-top:14px}
+</style>
+</head>
+<body>
+<h1>DICE LAB AI</h1>
+<p>VERSION 0.4 — LOCAL IMAGE ANALYSIS</p>
+<div class="panel">
+<p>01 / CAMERA</p>
+<video id="video" autoplay playsinline muted></video><br>
+<button id="start">BẬT CAMERA</button>
+<button id="capture">CHỤP ẢNH</button>
+</div>
+<div class="panel">
+<p>02 / IMAGE ANALYSIS</p>
+<p>Chụp ảnh, sau đó chạm vào giữa từng viên xúc xắc trên ảnh để đếm chấm.</p>
+<canvas id="photo"></canvas>
+<div id="result">Chưa có ảnh.</div>
+<button id="reset">LÀM LẠI</button>
+</div>
+<script>
+const video=document.getElementById('video');
+const canvas=document.getElementById('photo');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const result=document.getElementById('result');
+let stream=null,results=[];
+
+document.getElementById('start').onclick=async()=>{
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:'environment'},audio:false
+  });
+  video.srcObject=stream;
+  await video.play();
+  result.textContent='Camera đã sẵn sàng.';
+ }catch(e){result.textContent='Không mở được camera: '+e.message;}
+};
+
+document.getElementById('capture').onclick=()=>{
+ if(!video.videoWidth){result.textContent='Hãy bật camera trước.';return;}
+ canvas.width=video.videoWidth;
+ canvas.height=video.videoHeight;
+ ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ results=[];
+ result.textContent='Đã chụp. Chạm vào giữa từng viên xúc xắc.';
+};
+
+document.getElementById('reset').onclick=()=>{
+ results=[];
+ result.textContent='Đã xóa kết quả. Chạm vào viên xúc xắc để thử lại.';
+};
+
+canvas.addEventListener('click',e=>{
+ if(!canvas.width)return;
+ const rect=canvas.getBoundingClientRect();
+ const x=(e.clientX-rect.left)*canvas.width/rect.width;
+ const y=(e.clientY-rect.top)*canvas.height/rect.height;
+ const side=Math.floor(Math.min(canvas.width,canvas.height)*0.28);
+ const left=Math.max(0,Math.min(canvas.width-side,x-side/2));
+ const top=Math.max(0,Math.min(canvas.height-side,y-side/2));
+ const data=ctx.getImageData(left,top,side,side);
+ const count=countDots(data);
+ results.push(count);
+ result.textContent='Kết quả từng viên: '+results.join(' — ')+
+  ' | Tổng: '+results.reduce((a,b)=>a+b,0);
+});
+
+function countDots(image){
+ const w=image.width,h=image.height,d=image.data;
+ const gray=new Uint8Array(w*h);
+ let sum=0;
+ for(let i=0;i<w*h;i++){
+  const v=(d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114);
+  gray[i]=v;sum+=v;
+ }
+ const avg=sum/(w*h);
+ const threshold=Math.min(145,avg-35);
+ const seen=new Uint8Array(w*h);
+ let count=0;
+ for(let i=0;i<w*h;i++){
+  if(seen[i]||gray[i]>threshold)continue;
+  let stack=[i],area=0,minX=w,maxX=0,minY=h,maxY=0;
+  seen[i]=1;
+  while(stack.length){
+   const p=stack.pop(),px=p%w,py=Math.floor(p/w);
+   area++;
+   minX=Math.min(minX,px);maxX=Math.max(maxX,px);
+   minY=Math.min(minY,py);maxY=Math.max(maxY,py);
+   const neighbors=[p-1,p+1,p-w,p+w];
+   for(const n of neighbors){
+    if(n<0||n>=w*h||seen[n])continue;
+    const nx=n%w,ny=Math.floor(n/w);
+    if(Math.abs(nx-px)+Math.abs(ny-py)!==1)continue;
+    if(gray[n]<=threshold){seen[n]=1;stack.push(n);}
+   }
+  }
+  const bw=maxX-minX+1,bh=maxY-minY+1;
+  if(area>=8&&area<w*h*0.08&&bw>2&&bh>2&&
+     bw/bh>0.4&&bw/bh<2.5)count++;
+ }
+ return count;
+}
+</script>
+</body>
+</html>
