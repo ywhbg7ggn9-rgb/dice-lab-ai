@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DICE LAB AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d18;color:#eaf2ff;font-family:Arial,sans-serif;padding:20px}
+header{text-align:center;padding:18px 0}
+h1{color:#55d6ff;letter-spacing:3px;margin:5px}
+.sub{color:#8294aa;font-size:13px}
+.panel{background:#111c2d;border:1px solid #263b55;border-radius:16px;padding:15px;margin:14px 0}
+video{width:100%;background:#000;border-radius:12px;max-height:360px}
+button{border:0;border-radius:10px;padding:13px 15px;font-weight:bold;background:#176d91;color:white;margin:5px 3px}
+button:disabled{opacity:.4}
+.stop{background:#a83248}
+.download{background:#197b58}
+canvas{width:100%;height:90px;background:#08111f;border-radius:8px}
+.status{color:#5ee5b0;font-size:13px}
+input{background:#091321;color:white;border:1px solid #34465f;padding:12px;border-radius:8px;width:100%;margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+label{font-size:13px;color:#a9bdd3}
+footer{text-align:center;color:#71839a;font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>DICE LAB AI</h1>
+<div class="sub">AUDIO & VISUAL EXPERIMENT LAB</div>
+<p class="status" id="status">System ready</p>
+</header>
+
+<section class="panel">
+<h3>01 / LIVE CAMERA</h3>
+<video id="camera" autoplay playsinline muted></video>
+<button id="startCamera">BẬT CAMERA + MICRO</button>
+<button id="stopCamera" class="stop" disabled>TẮT CAMERA</button>
+</section>
+
+<section class="panel">
+<h3>02 / AUDIO WAVEFORM</h3>
+<canvas id="wave" width="600" height="120"></canvas>
+<p class="sub">Biểu đồ âm thanh thu trực tiếp từ micro</p>
+</section>
+
+<section class="panel">
+<h3>03 / EXPERIMENT RECORDING</h3>
+<p class="sub">Ghi đồng thời hình ảnh và âm thanh</p>
+<p id="timer">00:00</p>
+<button id="record" disabled>● BẮT ĐẦU GHI</button>
+<button id="stop" class="stop" disabled>■ DỪNG GHI</button>
+<video id="playback" controls playsinline hidden></video>
+<button id="download" class="download" disabled>TẢI BẢN GHI</button>
+<p class="sub" id="recordInfo">Chưa có bản ghi</p>
+</section>
+
+<section class="panel">
+<h3>04 / DICE RESULT LOG</h3>
+<div class="grid">
+<div><label>VIÊN 1</label><input id="d1" type="number" min="1" max="6" placeholder="1–6"></div>
+<div><label>VIÊN 2</label><input id="d2" type="number" min="1" max="6" placeholder="1–6"></div>
+<div><label>VIÊN 3</label><input id="d3" type="number" min="1" max="6" placeholder="1–6"></div>
+</div>
+<button id="save">LƯU KẾT QUẢ</button>
+<div id="history" class="sub">Chưa có dữ liệu thử nghiệm</div>
+</section>
+
+<footer>DICE LAB AI • EXPERIMENT VERSION 0.2<br>
+Chưa có chức năng dự đoán kết quả xúc xắc.</footer>
+
+<script>
+const camera=document.getElementById('camera');
+const playback=document.getElementById('playback');
+const canvas=document.getElementById('wave');
+const ctx=canvas.getContext('2d');
+const statusText=document.getElementById('status');
+let stream=null, audioContext=null, analyser=null;
+let recorder=null, chunks=[], recordingUrl=null;
+let timerInterval=null, seconds=0;
+
+function status(msg){
+ statusText.textContent=msg;
+}
+
+async function startCamera(){
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:{ideal:'environment'}},
+   audio:true
+  });
+  camera.srcObject=stream;
+  document.getElementById('startCamera').disabled=true;
+  document.getElementById('stopCamera').disabled=false;
+  document.getElementById('record').disabled=false;
+
+  audioContext=new (window.AudioContext||window.webkitAudioContext)();
+  const source=audioContext.createMediaStreamSource(stream);
+  analyser=audioContext.createAnalyser();
+  analyser.fftSize=1024;
+  source.connect(analyser);
+  drawWave();
+  status('Camera và microphone đang hoạt động');
+ }catch(e){
+  status('Không mở được camera/micro: '+e.message);
+  alert('Hãy kiểm tra quyền Camera và Microphone trong Safari.');
+ }
+}
+
+function drawWave(){
+ if(!analyser)return;
+ const data=new Uint8Array(analyser.frequencyBinCount);
+ function draw(){
+  if(!analyser)return;
+  requestAnimationFrame(draw);
+  analyser.getByteTimeDomainData(data);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.beginPath();
+  ctx.strokeStyle='#42d9ff';
+  ctx.lineWidth=3;
+  for(let i=0;i<data.length;i++){
+   const x=i*canvas.width/data.length;
+   const y=data[i]/255*canvas.height;
+   if(i===0)ctx.moveTo(x,y);
+   else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+ }
+ draw();
+}
+
+function stopCamera(){
+ if(recorder && recorder.state==='recording'){
+  alert('Hãy dừng ghi hình trước.');
+  return;
+ }
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=null;
+ camera.srcObject=null;
+ analyser=null;
+ if(audioContext){audioContext.close();audioContext=null;}
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ document.getElementById('startCamera').disabled=false;
+ document.getElementById('stopCamera').disabled=true;
+ document.getElementById('record').disabled=true;
+ status('Camera và microphone đã tắt');
+}
+
+function startRecording(){
+ if(!stream)return;
+ const types=[
+  'video/mp4',
+  'video/webm;codecs=vp8,opus',
+  'video/webm'
+ ];
+ const mime=types.find(t=>MediaRecorder.isTypeSupported(t));
+ if(!mime){
+  alert('Trình duyệt chưa hỗ trợ định dạng ghi hình này.');
+  return;
+ }
+ try{
+  chunks=[];
+  recorder=new MediaRecorder(stream,{mimeType:mime});
+  recorder.ondataavailable=e=>{
+   if(e.data && e.data.size>0)chunks.push(e.data);
+  };
+  recorder.onstop=()=>{
+   const blob=new Blob(chunks,{type:mime});
+   if(recordingUrl)URL.revokeObjectURL(recordingUrl);
+   recordingUrl=URL.createObjectURL(blob);
+   playback.src=recordingUrl;
+   playback.hidden=false;
+   document.getElementById('download').disabled=false;
+   document.getElementById('recordInfo').textContent=
+    'Bản ghi đã sẵn sàng • '+(blob.size/1024/1024).toFixed(2)+' MB';
+   status('Đã hoàn thành bản ghi');
+  };
+  recorder.start(1000);
+  seconds=0;
+  document.getElementById('timer').textContent='00:00';
+  timerInterval=setInterval(()=>{
+   seconds++;
+   document.getElementById('timer').textContent=
+    String(Math.floor(seconds/60)).padStart(2,'0')+':'+
+    String(seconds%60).padStart(2,'0');
+  },1000);
+  document.getElementById('record').disabled=true;
+  document.getElementById('stop').disabled=false;
+  status('ĐANG GHI HÌNH VÀ ÂM THANH');
+ }catch(e){
+  alert('Không thể bắt đầu ghi: '+e.message);
+ }
+}
+
+function stopRecording(){
+ if(!recorder || recorder.state!=='recording')return;
+ recorder.stop();
+ clearInterval(timerInterval);
+ document.getElementById('record').disabled=false;
+ document.getElementById('stop').disabled=true;
+}
+
+document.getElementById('startCamera').onclick=startCamera;
+document.getElementById('stopCamera').onclick=stopCamera;
+document.getElementById('record').onclick=startRecording;
+document.getElementById('stop').onclick=stopRecording;
+
+document.getElementById('download').onclick=()=>{
+ if(!recordingUrl)return;
+ const a=document.createElement('a');
+ a.href=recordingUrl;
+ a.download='dice-lab-experiment.'+
+  (recorder.mimeType.includes('mp4')?'mp4':'webm');
+ a.click();
+};
+
+document.getElementById('save').onclick=()=>{
+ const vals=[1,2,3].map(n=>Number(document.getElementById('d'+n).value));
+ if(vals.some(v=>!Number.isInteger(v)||v<1||v>6)){
+  alert('Nhập đủ 3 mặt xúc xắc từ 1 đến 6.');
+  return;
+ }
+ const item=document.createElement('p');
+ item.textContent=new Date().toLocaleString()+
+  ' • '+vals.join(' - ')+' • Tổng: '+vals.reduce((a,b)=>a+b,0);
+ document.getElementById('history').prepend(item);
+ [1,2,3].forEach(n=>document.getElementById('d'+n).value='');
+};
+</script>
+</body>
+</html>
